@@ -11,3 +11,13 @@ export const registerSchema = z.object({
 export const verifyEmailSchema = z.object({
   token: z.string().min(1).max(100),
 });
+
+export const loginSchema = z.object({
+  email,
+  password: z.string().min(1).max(128),
+});
+
+export const verifyOtpSchema = z.object({
+  challengeId: z.uuid(),
+  code: z.string().regex(/^\d{6}$/),
+});

@@ -1,9 +1,8 @@
 import { Router } from "express";
 import { pool } from "../db.js";
-import { sendVerificationEmail } from "../mailer.js";
-import { hashPassword, hashToken, newToken } from "./crypto.js";
-import { registerSchema, verifyEmailSchema } from "./schemas.js";
-
+import { sendLoginCode, sendVerificationEmail } from "../mailer.js";
+import { hashCode, hashPassword, hashToken, newCode, newToken, verifyPassword } from "./crypto.js";
+import { loginSchema, registerSchema, verifyEmailSchema, verifyOtpSchema } from "./schemas.js";
 export const authRouter = Router();
 
 authRouter.post("/register", async (req, res) => {
@@ -51,4 +50,64 @@ authRouter.post("/verify-email", async (req, res) => {
     return;
   }
   res.json({ message: "Email verified" });
+});
+
+// Checked for unknown emails, so response time doesn't reveal accounts.
+const dummyHash = await hashPassword("dummy-password");
+
+authRouter.post("/login", async (req, res) => {
+  const { email, password } = loginSchema.parse(req.body);
+  const { rows } = await pool.query(
+    "SELECT id, password_hash, email_verified_at FROM users WHERE email = $1",
+    [email],
+  );
+  const user = rows[0];
+  const valid = await verifyPassword(password, user?.password_hash ?? dummyHash);
+
+  if (!user || !valid) {
+    res.status(401).json({ error: "Invalid email or password" });
+    return;
+  }
+  if (!user.email_verified_at) {
+    res.status(403).json({ error: "Verify your email first" });
+    return;
+  }
+
+  const code = newCode();
+  const challenge = await pool.query(
+    `INSERT INTO login_challenges (user_id, code_hash, expires_at)
+     VALUES ($1, $2, now() + interval '10 minutes')
+     ON CONFLICT (user_id) DO UPDATE
+     SET id = gen_random_uuid(), code_hash = EXCLUDED.code_hash,
+         attempts = 0, expires_at = EXCLUDED.expires_at
+     RETURNING id`,
+    [user.id, hashCode(code)],
+  );
+
+  await sendLoginCode(email, code);
+  res.json({ challengeId: challenge.rows[0].id });
+});
+
+authRouter.post("/verify-otp", async (req, res) => {
+  const { challengeId, code } = verifyOtpSchema.parse(req.body);
+
+  // Count the attempt first, so parallel requests can't exceed the limit.
+  const attempt = await pool.query(
+    `UPDATE login_challenges SET attempts = attempts + 1
+     WHERE id = $1 AND attempts < 5 AND expires_at > now()`,
+    [challengeId],
+  );
+  // Deleting the challenge makes the code single-use.
+  const result = attempt.rowCount
+    ? await pool.query("DELETE FROM login_challenges WHERE id = $1 AND code_hash = $2", [
+        challengeId,
+        hashCode(code),
+      ])
+    : null;
+
+  if (!result?.rowCount) {
+    res.status(401).json({ error: "Invalid or expired code" });
+    return;
+  }
+  res.json({ message: "Code verified" });
 });
