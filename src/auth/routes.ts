@@ -87,3 +87,27 @@ authRouter.post("/login", async (req, res) => {
   await sendLoginCode(email, code);
   res.json({ challengeId: challenge.rows[0].id });
 });
+
+authRouter.post("/verify-otp", async (req, res) => {
+  const { challengeId, code } = verifyOtpSchema.parse(req.body);
+
+  // Count the attempt first, so parallel requests can't exceed the limit.
+  const attempt = await pool.query(
+    `UPDATE login_challenges SET attempts = attempts + 1
+     WHERE id = $1 AND attempts < 5 AND expires_at > now()`,
+    [challengeId],
+  );
+  // Deleting the challenge makes the code single-use.
+  const result = attempt.rowCount
+    ? await pool.query("DELETE FROM login_challenges WHERE id = $1 AND code_hash = $2", [
+        challengeId,
+        hashCode(code),
+      ])
+    : null;
+
+  if (!result?.rowCount) {
+    res.status(401).json({ error: "Invalid or expired code" });
+    return;
+  }
+  res.json({ message: "Code verified" });
+});
