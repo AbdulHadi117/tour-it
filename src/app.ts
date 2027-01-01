@@ -1,5 +1,7 @@
 import express from "express";
 import { pool } from "./db.js";
+import { errorHandler } from "./errors.js";
+import { authRouter } from "./auth/routes.js";
 
 export const app = express();
 
@@ -18,5 +20,8 @@ app.get("/ready", async (_req, res) => {
     res.status(503).json({ status: "database unavailable" });
   }
 });
+
+app.use("/auth", authRouter);
+app.use(errorHandler);
 
 export default app;
