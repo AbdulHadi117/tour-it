@@ -1,4 +1,5 @@
-import { createHash, randomBytes, scrypt, timingSafeEqual } from "node:crypto";
+import { env } from "../config/env.js";
+import { createHash, randomBytes, scrypt, timingSafeEqual, createHmac, randomInt } from "node:crypto";
 
 function derive(password: string, salt: Buffer): Promise<Buffer> {
   const options = { N: 2 ** 15, r: 8, p: 3, maxmem: 64 * 1024 * 1024 };
@@ -24,3 +25,8 @@ export async function verifyPassword(password: string, stored: string) {
 export const newToken = () => randomBytes(32).toString("base64url");
 
 export const hashToken = (token: string) => createHash("sha256").update(token).digest("hex");
+
+export const newCode = () => randomInt(1_000_000).toString().padStart(6, "0");
+
+export const hashCode = (code: string) =>
+  createHmac("sha256", env.OTP_SECRET).update(code).digest("hex");

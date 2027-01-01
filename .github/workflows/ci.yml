@@ -14,6 +14,7 @@ jobs:
           POSTGRES_USER: user
           POSTGRES_PASSWORD: password
           POSTGRES_DB: test
+          OTP_SECRET: ci-only-secret-not-used-anywhere-else
         ports:
           - 5432:5432
         options: >-
