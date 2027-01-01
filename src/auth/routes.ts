@@ -2,7 +2,7 @@ import { Router } from "express";
 import { pool } from "../db.js";
 import { sendVerificationEmail } from "../mailer.js";
 import { hashPassword, hashToken, newToken } from "./crypto.js";
-import { registerSchema } from "./schemas.js";
+import { registerSchema, verifyEmailSchema } from "./schemas.js";
 
 export const authRouter = Router();
 
@@ -29,4 +29,26 @@ authRouter.post("/register", async (req, res) => {
 
   // Same reply either way, so it doesn't reveal who has an account.
   res.status(202).json({ message: "Check your email to continue" });
+});
+
+authRouter.post("/verify-email", async (req, res) => {
+  const { token } = verifyEmailSchema.parse(req.body);
+
+  // Deleting the token makes it single-use.
+  const result = await pool.query(
+    `WITH t AS (
+       DELETE FROM email_verification_tokens
+       WHERE token_hash = $1 AND expires_at > now()
+       RETURNING user_id
+     )
+     UPDATE users SET email_verified_at = now()
+     FROM t WHERE users.id = t.user_id`,
+    [hashToken(token)],
+  );
+
+  if (!result.rowCount) {
+    res.status(400).json({ error: "Invalid or expired link" });
+    return;
+  }
+  res.json({ message: "Email verified" });
 });
